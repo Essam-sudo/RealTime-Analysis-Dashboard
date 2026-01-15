@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Excel Reader</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+</head>
+
+<body>
+    <h1>Excel File Structure Reader</h1>
+    <input type="file" id="file" accept=".xlsx,.xls" />
+    <pre id="output" style="background:#f0f0f0; padding:20px; margin-top:20px; white-space:pre-wrap;"></pre>
+    <script>
+        document.getElementById('file').addEventListener('change', function (e) {
+            const file = e.target.files[0];
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+
+                let output = `File: ${file.name}\n`;
+                output += `\n=== SHEETS ===\n`;
+                workbook.SheetNames.forEach((name, i) => {
+                    output += `${i + 1}. ${name}\n`;
+                });
+
+                workbook.SheetNames.forEach(sheetName => {
+                    const sheet = workbook.Sheets[sheetName];
+                    const json = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+                    output += `\n=== Sheet: ${sheetName} ===\n`;
+                    output += `Headers (Row 1):\n`;
+                    if (json[0]) {
+                        json[0].forEach((col, i) => {
+                            output += `  ${i + 1}. ${col}\n`;
+                        });
+                    }
+                    output += `\nSample Data (Row 2):\n`;
+                    if (json[1]) {
+                        json[1].forEach((val, i) => {
+                            output += `  ${i + 1}. ${val}\n`;
+                        });
+                    }
+                    output += `\nTotal Rows: ${json.length}\n`;
+                });
+
+                document.getElementById('output').textContent = output;
+            };
+            reader.readAsArrayBuffer(file);
+        });
+    </script>
+</body>
+
+</html>

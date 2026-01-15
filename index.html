@@ -1,0 +1,1193 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sales Performance Dashboard</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Inter', system-ui, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            min-height: 100vh;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 16px;
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.1);
+        }
+
+        .sidebar-item {
+            cursor: pointer;
+            padding: 12px 16px;
+            margin: 4px 0;
+            border-radius: 10px;
+            color: #94a3b8;
+            transition: all 0.3s;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .sidebar-item:hover {
+            background: rgba(59, 130, 246, 0.2);
+            color: #fff;
+            transform: translateX(4px);
+        }
+
+        .sidebar-item.active {
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+        }
+
+        .badge-eg {
+            background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+            color: #fff;
+        }
+
+        .badge-joss {
+            background: linear-gradient(135deg, #f97316, #ea580c);
+            color: #fff;
+        }
+
+        .badge {
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .stat-card {
+            transition: all 0.3s;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+        }
+
+        .upload-zone {
+            border: 2px dashed rgba(59, 130, 246, 0.5);
+            transition: all 0.3s;
+        }
+
+        .upload-zone:hover,
+        .upload-zone.dragover {
+            border-color: #3b82f6;
+            background: rgba(59, 130, 246, 0.1);
+        }
+
+        .priority-high {
+            border-left: 4px solid #ef4444;
+        }
+
+        .priority-med {
+            border-left: 4px solid #f59e0b;
+        }
+
+        .priority-low {
+            border-left: 4px solid #22c55e;
+        }
+
+        .trend-up {
+            color: #22c55e;
+        }
+
+        .trend-down {
+            color: #ef4444;
+        }
+
+        .tab-btn {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+
+        .tab-btn.active {
+            background: #3b82f6;
+            color: white;
+        }
+
+        .tab-btn:not(.active) {
+            background: #e5e7eb;
+            color: #374151;
+        }
+
+        .file-card {
+            border: 2px solid #e5e7eb;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+
+        .file-card:hover {
+            border-color: #3b82f6;
+        }
+
+        .file-card.selected {
+            border-color: #3b82f6;
+            background: #eff6ff;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+        // Parse date from filename
+        // Parse date from filename or file object
+        const parseDateFromFilename = (file) => {
+            const filename = file.name || '';
+            const name = filename.replace(/\.(csv|xlsx|xls)$/i, '').toLowerCase();
+
+            // 1. Try strict MMDD (4 digits)
+            const mmddMatch = name.match(/(\d{4})/);
+            if (mmddMatch) {
+                const mmdd = mmddMatch[1];
+                const month = parseInt(mmdd.substring(0, 2));
+                const day = parseInt(mmdd.substring(2, 4));
+                if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+                    return { month, day, sortKey: month * 100 + day, label: `Jan ${day}` };
+                }
+            }
+
+            // 2. Fallback to file's last modified date
+            if (file.lastModified) {
+                const date = new Date(file.lastModified);
+                const month = date.getMonth() + 1;
+                const day = date.getDate();
+                return { month, day, sortKey: month * 100 + day, label: `Jan ${day}` };
+            }
+
+            // 3. Last resort: simple number in filename (be careful with version numbers like (1))
+            // Only if it doesn't look like a version number (N)
+            if (!name.match(/\(\d+\)/)) {
+                const numMatch = name.match(/(\d{1,2})/);
+                if (numMatch) {
+                    const day = parseInt(numMatch[1]);
+                    return { month: 1, day, sortKey: 100 + day, label: `Jan ${day}` };
+                }
+            }
+
+            return { month: 0, day: 0, sortKey: 9999, label: name.substring(0, 15) };
+        };
+
+        // Detect region from name
+        const detectRegion = (name) => {
+            if (!name) return 'Other';
+            const n = name.toUpperCase();
+            if (n.includes('JOSS') || n.includes('JORDAN')) return 'JOSS';
+            if (n.includes('EGSS') || n.includes('EGYPT') || n.includes('GCC')) return 'EG';
+            return 'Other';
+        };
+
+        // Chart Component
+        const ChartComponent = ({ type, data, options, chartKey }) => {
+            const chartRef = useRef(null);
+            const canvasRef = useRef(null);
+            useEffect(() => {
+                if (chartRef.current) chartRef.current.destroy();
+                if (canvasRef.current && data.labels && data.labels.length > 0) {
+                    const ctx = canvasRef.current.getContext('2d');
+                    chartRef.current = new Chart(ctx, { type, data, options });
+                }
+                return () => { if (chartRef.current) chartRef.current.destroy(); };
+            }, [type, JSON.stringify(data), JSON.stringify(options), chartKey]);
+            return <canvas ref={canvasRef}></canvas>;
+        };
+
+        // Stat Card
+        const StatCard = ({ title, value, trend, icon, gradient, subtitle }) => (
+            <div className="card stat-card p-5">
+                <div className="flex justify-between items-start">
+                    <div>
+                        <p className="text-gray-500 text-xs font-bold uppercase tracking-wider">{title}</p>
+                        <h3 className="text-2xl font-black text-gray-900 mt-1">{value}</h3>
+                        {subtitle && <p className="text-xs text-gray-500 mt-1">{subtitle}</p>}
+                        {trend !== null && trend !== undefined && (
+                            <p className={`text-sm font-semibold mt-1 ${trend >= 0 ? 'trend-up' : 'trend-down'}`}>
+                                <i className={`fas fa-arrow-${trend >= 0 ? 'up' : 'down'} mr-1`}></i>
+                                {Math.abs(trend).toFixed(1)}%
+                            </p>
+                        )}
+                    </div>
+                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${gradient}`}>
+                        <i className={`fas ${icon} text-white text-lg`}></i>
+                    </div>
+                </div>
+            </div>
+        );
+
+        const Dashboard = () => {
+            const [activeTab, setActiveTab] = useState('upload');
+            const [viewMode, setViewMode] = useState('single'); // 'single' or 'compare'
+            const [regionFilter, setRegionFilter] = useState('all');
+            const [selectedFileIndex, setSelectedFileIndex] = useState(0);
+            const [isProcessing, setIsProcessing] = useState(false);
+            const [draggedItemIndex, setDraggedItemIndex] = useState(null);
+            const [dragOverItemIndex, setDragOverItemIndex] = useState(null);
+            const [uploadedFiles, setUploadedFiles] = useState([]);
+            const [selectedPool, setSelectedPool] = useState('M2');
+            const [dragOver, setDragOver] = useState(false);
+            const [exportUrl, setExportUrl] = useState(null);
+
+            // Process file and extract data
+            // Process file and extract data
+            const parseFile = (file) => {
+                return new Promise((resolve) => {
+                    const ext = file.name.split('.').pop().toLowerCase();
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        try {
+                            const data = new Uint8Array(e.target.result);
+                            const workbook = XLSX.read(data, { type: 'array' });
+
+                            let staffData = [];
+                            let groupData = [];
+
+                            // Try to find By Staff Name and By Group Name sheets
+                            workbook.SheetNames.forEach(sheetName => {
+                                const sheet = workbook.Sheets[sheetName];
+                                const json = XLSX.utils.sheet_to_json(sheet);
+
+                                const lowerName = sheetName.toLowerCase();
+                                if (lowerName.includes('staff') || lowerName.includes('ea')) {
+                                    staffData = [...staffData, ...json];
+                                } else if (lowerName.includes('group') || lowerName.includes('team')) {
+                                    groupData = [...groupData, ...json];
+                                } else {
+                                    // Check if data looks like staff or group data
+                                    if (json.length > 0) {
+                                        const firstRow = json[0];
+                                        const keys = Object.keys(firstRow);
+                                        if (keys.some(k => k.includes('Staff Name'))) {
+                                            staffData = [...staffData, ...json];
+                                        } else if (keys.some(k => k.includes('Group Name'))) {
+                                            groupData = [...groupData, ...json];
+                                        } else {
+                                            // Default: check first row content
+                                            staffData = [...staffData, ...json];
+                                        }
+                                    }
+                                }
+                            });
+
+                            // If no group data found, try first sheet
+                            if (groupData.length === 0 && staffData.length === 0) {
+                                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                                const json = XLSX.utils.sheet_to_json(firstSheet);
+                                staffData = json;
+                            }
+
+                            resolve({ staffData, groupData, sheetNames: workbook.SheetNames });
+                        } catch (err) {
+                            console.error('Error parsing file:', err);
+                            resolve({ staffData: [], groupData: [], sheetNames: [] });
+                        }
+                    };
+                    reader.readAsArrayBuffer(file);
+                });
+            };
+
+            // Process row to extract metrics
+            const processRow = (row) => {
+                const getVal = (keys) => {
+                    for (const k of keys) {
+                        const found = Object.keys(row).find(rk => rk.toLowerCase().includes(k.toLowerCase()));
+                        if (found && row[found] !== undefined) return row[found];
+                    }
+                    return null;
+                };
+
+                const getName = () => getVal(['Staff Name', 'staff_name', 'name']) || '';
+                const getGroup = () => getVal(['Group Name', 'group_name', 'team']) || '';
+
+                const parseNum = (val) => {
+                    if (val === null || val === undefined) return 0;
+                    if (typeof val === 'number') return val;
+                    const num = parseFloat(String(val).replace(/[%,]/g, ''));
+                    return isNaN(num) ? 0 : num;
+                };
+
+                // Extract raw values
+                const m2Leads = parseNum(getVal(['M2 Leads']));
+                const m2Covered = parseNum(getVal(['M2 Covered']));
+                const m2Rate = parseNum(getVal(['M2 Rate', 'M2 Rate (%)']));
+                const durationLeads = parseNum(getVal(['Duration Leads']));
+                const durationCovered = parseNum(getVal(['Duration Covered']));
+                const durationRate = parseNum(getVal(['Duration Rate', 'Duration Rate (%)']));
+                const expiringLeads = parseNum(getVal(['Expiring Leads']));
+                const expiringCovered = parseNum(getVal(['Expiring Covered']));
+                const expiringRate = parseNum(getVal(['Expiring Rate', 'Expiring Rate (%)']));
+                const expLeads = parseNum(getVal(['EXP Leads']));
+                const expCovered = parseNum(getVal(['EXP Covered']));
+                const expRate = parseNum(getVal(['EXP Rate', 'EXP Rate (%)']));
+
+                // Compute missing rates if leads > 0
+                const computeRate = (covered, leads) => leads > 0 ? parseFloat(((covered / leads) * 100).toFixed(2)) : 0;
+                const finalM2Rate = m2Rate || computeRate(m2Covered, m2Leads);
+                const finalDurationRate = durationRate || computeRate(durationCovered, durationLeads);
+                const finalExpiringRate = expiringRate || computeRate(expiringCovered, expiringLeads);
+                const finalExpRate = expRate || computeRate(expCovered, expLeads);
+
+                return {
+                    staffName: getName(),
+                    groupName: getGroup(),
+                    region: detectRegion(getName() || getGroup()),
+                    m2Leads,
+                    m2Covered,
+                    m2Rate: finalM2Rate,
+                    durationLeads,
+                    durationCovered,
+                    durationRate: finalDurationRate,
+                    expiringLeads,
+                    expiringCovered,
+                    expiringRate: finalExpiringRate,
+                    expLeads,
+                    expCovered,
+                    expRate: finalExpRate
+                };
+            };
+
+            // Handle file upload
+            const handleFileUpload = async (files) => {
+                if (!files || files.length === 0) return;
+                setIsProcessing(true);
+
+                const fileList = Array.from(files);
+                const processedFiles = [];
+
+                for (const file of fileList) {
+                    const dateInfo = parseDateFromFilename(file);
+                    const { staffData, groupData, sheetNames } = await parseFile(file);
+
+                    // Process staff data
+                    const staff = staffData.map(processRow).filter(r => r.staffName || r.groupName);
+                    const groups = groupData.map(processRow).filter(r => r.groupName);
+
+                    // Calculate regional totals
+                    const calcRegionStats = (data, region) => {
+                        const filtered = data.filter(r => r.region === region);
+                        const sum = (key) => filtered.reduce((s, r) => s + (r[key] || 0), 0);
+                        const calcRate = (leads, covered) => leads > 0 ? (covered / leads * 100) : 0;
+
+                        return {
+                            m2Rate: calcRate(sum('m2Leads'), sum('m2Covered')),
+                            durationRate: calcRate(sum('durationLeads'), sum('durationCovered')),
+                            expiringRate: calcRate(sum('expiringLeads'), sum('expiringCovered')),
+                            expRate: calcRate(sum('expLeads'), sum('expCovered')),
+                            m2Leads: sum('m2Leads'),
+                            m2Covered: sum('m2Covered'),
+                            count: filtered.length
+                        };
+                    };
+
+                    const dataSource = groups.length > 0 ? groups : staff;
+
+                    processedFiles.push({
+                        name: file.name,
+                        dateInfo,
+                        sheetNames,
+                        staff,
+                        groups: groups.length > 0 ? groups : staff.map(s => ({ ...s, groupName: s.staffName })),
+                        egStats: calcRegionStats(dataSource, 'EG'),
+                        jossStats: calcRegionStats(dataSource, 'JOSS'),
+                        totalRecords: staff.length + groups.length
+                    });
+                }
+
+                setUploadedFiles(prev => {
+                    // Just append new files to the end
+                    return [...prev, ...processedFiles];
+                });
+                setSelectedFileIndex(0);
+                setIsProcessing(false);
+                setActiveTab('overview');
+            };
+
+
+
+
+
+
+            // File Management Functions
+            const removeFile = (index) => {
+                const newFiles = uploadedFiles.filter((_, i) => i !== index);
+                setUploadedFiles(newFiles);
+                if (selectedFileIndex >= newFiles.length) setSelectedFileIndex(Math.max(0, newFiles.length - 1));
+            };
+
+            const handleDateChange = (index, dateVal) => {
+                if (!dateVal) return;
+                const parts = dateVal.split('-');
+                const year = parseInt(parts[0]);
+                const month = parseInt(parts[1]);
+                const day = parseInt(parts[2]);
+
+                const date = new Date(year, month - 1, day);
+                const label = date.toLocaleString('default', { month: 'short', day: 'numeric' });
+
+                const newFiles = [...uploadedFiles];
+                newFiles[index] = {
+                    ...newFiles[index],
+                    dateInfo: {
+                        ...newFiles[index].dateInfo,
+                        label: label,
+                        year: year,
+                        month: month,
+                        day: day
+                    }
+                };
+                setUploadedFiles(newFiles);
+            };
+
+            const handleLogicalDayChange = (index, day) => {
+                const newFiles = [...uploadedFiles];
+                newFiles[index] = {
+                    ...newFiles[index],
+                    logicalDay: parseInt(day)
+                };
+
+                // Sort by logical day (files without day go to end)
+                newFiles.sort((a, b) => {
+                    const dayA = a.logicalDay || 999;
+                    const dayB = b.logicalDay || 999;
+                    return dayA - dayB;
+                });
+
+                setUploadedFiles(newFiles);
+            };
+
+            const handleDragEnd = () => {
+                setDraggedItemIndex(null);
+                setDragOverItemIndex(null);
+            };
+
+            const handleDrop = (e, dropIndex) => {
+                e.preventDefault();
+                if (draggedItemIndex === null || draggedItemIndex === dropIndex) return;
+                const newFiles = [...uploadedFiles];
+                const item = newFiles[draggedItemIndex];
+                newFiles.splice(draggedItemIndex, 1);
+                newFiles.splice(dropIndex, 0, item);
+                setUploadedFiles(newFiles);
+                setDraggedItemIndex(null);
+                setDragOverItemIndex(null);
+            };
+
+            // Batch Export Function
+            const handleBatchExport = async () => {
+                if (uploadedFiles.length === 0) return;
+                setIsProcessing(true);
+                const originalTab = activeTab;
+                const originalFilter = regionFilter;
+                const originalPool = selectedPool;
+
+                const exportSteps = [
+                    { tab: 'overview', label: 'Overview' },
+                    { tab: 'teams', filter: 'all', label: 'Teams_All' },
+                    { tab: 'teams', filter: 'EG', label: 'Teams_EG' },
+                    { tab: 'teams', filter: 'JOSS', label: 'Teams_JOSS' },
+                    { tab: 'agents', filter: 'all', label: 'Agents_All' },
+                    { tab: 'agents', filter: 'EG', label: 'Agents_EG' },
+                    { tab: 'agents', filter: 'JOSS', label: 'Agents_JOSS' },
+                    { tab: 'compare', pool: 'M2', label: 'Compare_M2' },
+                    { tab: 'compare', pool: 'Duration', label: 'Compare_Duration' },
+                    { tab: 'compare', pool: 'Expiring', label: 'Compare_Expiring' },
+                    { tab: 'compare', pool: 'EXP', label: 'Compare_EXP' }
+                ];
+
+                try {
+                    const zip = new JSZip();
+
+                    for (const step of exportSteps) {
+                        // Update State
+                        setActiveTab(step.tab);
+                        if (step.filter) setRegionFilter(step.filter);
+                        if (step.pool) setSelectedPool(step.pool);
+
+                        // Wait for render (Increased for stability)
+                        await new Promise(resolve => setTimeout(resolve, 1500));
+
+                        // Capture
+                        const element = document.querySelector('main');
+                        if (element) {
+                            try {
+                                // Store original styles
+                                const originalStyle = {
+                                    width: element.style.width,
+                                    height: element.style.height,
+                                    overflow: element.style.overflow,
+                                    position: element.style.position
+                                };
+
+                                // Force layout expansion for capture
+                                element.style.width = '1920px';
+                                element.style.height = 'auto'; // allow full height expansion
+                                element.style.overflow = 'visible';
+                                element.style.position = 'absolute'; // detach from flow constraints
+                                element.style.left = '0';
+                                element.style.top = '0';
+                                element.style.zIndex = '9999';
+
+                                // Scroll to top
+                                window.scrollTo(0, 0);
+
+                                const canvas = await html2canvas(element, {
+                                    scale: 2, // High resolution
+                                    useCORS: true,
+                                    backgroundColor: '#F9FAFB', // Match gray-50 background
+                                    logging: false,
+                                    windowWidth: 1920, // Force window size context
+                                    ignoreElements: (node) => node.tagName === 'BUTTON'
+                                });
+
+                                // Revert styles immediately
+                                Object.assign(element.style, originalStyle);
+                                element.style.position = ''; // Clear overrides specifically
+                                element.style.zIndex = '';
+
+                                // Standard Base64 export
+                                const imgData = canvas.toDataURL('image/png');
+                                const data = imgData.split(',')[1];
+                                if (data) {
+                                    zip.file(`${step.label}.png`, data, { base64: true });
+                                }
+                            } catch (e) {
+                                console.error(`Failed to capture ${step.label}`, e);
+                            }
+                        }
+                    }
+
+                    // Generate Zip as Base64 to bypass blob:null origin issues found in local file execution
+                    const base64 = await zip.generateAsync({ type: 'base64' });
+                    const dataUri = `data:application/zip;base64,${base64}`;
+                    setExportUrl(dataUri);
+
+                } catch (err) {
+                    console.error('Export failed:', err);
+                    alert('Export failed. See console for details.');
+                } finally {
+                    // Restore original state
+                    setIsProcessing(false);
+                    setActiveTab(originalTab);
+                    setRegionFilter(originalFilter);
+                    setSelectedPool(originalPool);
+                }
+            };
+
+            // Get current file data
+            const currentFile = uploadedFiles[selectedFileIndex] || null;
+
+
+
+
+
+            // Get comparison data for trend chart
+            const trendData = useMemo(() => {
+                if (uploadedFiles.length === 0) return null;
+
+                const poolMap = {
+                    'M2': { rate: 'm2Rate', leads: 'm2Leads', covered: 'm2Covered' },
+                    'Duration': { rate: 'durationRate', leads: 'durationLeads', covered: 'durationCovered' },
+                    'Expiring': { rate: 'expiringRate', leads: 'expiringLeads', covered: 'expiringCovered' },
+                    'EXP': { rate: 'expRate', leads: 'expLeads', covered: 'expCovered' }
+                };
+
+                const pool = poolMap[selectedPool];
+
+                return {
+                    labels: uploadedFiles.map(f => f.dateInfo.label),
+                    datasets: [
+                        {
+                            label: 'Egypt (EG)',
+                            data: uploadedFiles.map(f => f.egStats[pool.rate]?.toFixed(2) || 0),
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'rgba(59,130,246,0.1)',
+                            tension: 0.4,
+                            fill: true,
+                            pointRadius: 6
+                        },
+                        {
+                            label: 'Jordan (JOSS)',
+                            data: uploadedFiles.map(f => f.jossStats[pool.rate]?.toFixed(2) || 0),
+                            borderColor: '#f97316',
+                            backgroundColor: 'rgba(249,115,22,0.1)',
+                            tension: 0.4,
+                            fill: true,
+                            pointRadius: 6
+                        }
+                    ]
+                };
+            }, [uploadedFiles, selectedPool]);
+
+            // Filter groups/staff by region
+            const getFilteredData = (data) => {
+                if (regionFilter === 'all') return data;
+                return data.filter(d => d.region === regionFilter);
+            };
+
+            // Get strategies
+            const getStrategies = () => {
+                if (!currentFile) return [];
+                const strategies = [];
+
+                const egM2 = currentFile.egStats.m2Rate;
+                const jossM2 = currentFile.jossStats.m2Rate;
+                const gap = egM2 - jossM2;
+
+                if (gap > 10) {
+                    strategies.push({
+                        priority: 'high',
+                        title: 'Close M2 Regional Gap',
+                        desc: `JOSS is ${gap.toFixed(1)}pp behind EG in M2 coverage`,
+                        actions: ['Share EG top performer scripts with JOSS', 'Daily M2 focus sessions for JOSS teams']
+                    });
+                }
+
+                const lowEgTeams = currentFile.groups.filter(g => g.region === 'EG' && g.m2Rate < 50 && g.m2Rate > 0);
+                const lowJossTeams = currentFile.groups.filter(g => g.region === 'JOSS' && g.m2Rate < 45 && g.m2Rate > 0);
+
+                if (lowEgTeams.length > 0) {
+                    strategies.push({
+                        priority: 'med',
+                        title: `Improve ${lowEgTeams.length} Underperforming EG Teams`,
+                        desc: 'Teams below 50% M2 rate need coaching',
+                        actions: lowEgTeams.slice(0, 3).map(t => `Coach ${t.groupName} (${t.m2Rate.toFixed(1)}%)`)
+                    });
+                }
+
+                if (lowJossTeams.length > 0) {
+                    strategies.push({
+                        priority: 'med',
+                        title: `Improve ${lowJossTeams.length} Underperforming JOSS Teams`,
+                        desc: 'Teams below 45% M2 rate need attention',
+                        actions: lowJossTeams.slice(0, 3).map(t => `Coach ${t.groupName} (${t.m2Rate.toFixed(1)}%)`)
+                    });
+                }
+
+                const topTeams = currentFile.groups.filter(g => g.m2Rate > 60);
+                if (topTeams.length > 0) {
+                    strategies.push({
+                        priority: 'low',
+                        title: 'Scale Top Performer Methods',
+                        desc: `${topTeams.length} teams exceeding 60% M2 rate`,
+                        actions: ['Record top team calls', 'Document follow-up processes']
+                    });
+                }
+
+                return strategies.length > 0 ? strategies : [{ priority: 'low', title: 'Upload Data', desc: 'Upload files to get recommendations', actions: ['Go to Upload tab'] }];
+            };
+
+            const tabs = [
+                { id: 'overview', icon: 'fa-chart-pie', label: 'Overview' },
+                { id: 'teams', icon: 'fa-users', label: 'Teams' },
+                { id: 'agents', icon: 'fa-user-tie', label: 'Agents' },
+                { id: 'compare', icon: 'fa-chart-line', label: 'Compare Days' },
+                { id: 'strategy', icon: 'fa-chess-knight', label: 'Strategy' },
+                { id: 'upload', icon: 'fa-cloud-upload-alt', label: 'Upload' }
+            ];
+
+            return (
+                <div className="flex h-screen overflow-hidden">
+                    {/* Sidebar */}
+                    <aside className="w-72 glass text-white flex flex-col">
+                        <div className="p-6 border-b border-white/10">
+                            <h1 className="text-xl font-black tracking-wide bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">PERFORMANCE</h1>
+                            <p className="text-xs text-gray-400 mt-1">Wide Scale Analytics</p>
+                        </div>
+                        <nav className="flex-1 p-4">
+                            {tabs.map(tab => (
+                                <div key={tab.id} className={`sidebar-item ${activeTab === tab.id ? 'active' : ''}`} onClick={() => setActiveTab(tab.id)}>
+                                    <i className={`fas ${tab.icon} w-5`}></i> {tab.label}
+                                </div>
+                            ))}
+                        </nav>
+
+                        {/* File Selector */}
+                        {uploadedFiles.length > 0 && (
+                            <div className="p-4 border-t border-white/10">
+                                <p className="text-xs text-gray-400 mb-2">Select Day:</p>
+                                <select
+                                    value={selectedFileIndex}
+                                    onChange={(e) => setSelectedFileIndex(parseInt(e.target.value))}
+                                    className="w-full bg-white/10 border border-white/20 rounded-lg px-3 py-2 text-white text-sm"
+                                >
+                                    {uploadedFiles.map((f, i) => (
+                                        <option key={i} value={i} className="text-gray-900">{f.dateInfo.label} - {f.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="p-4 border-t border-white/10 text-xs text-gray-400 text-center">
+                            {uploadedFiles.length} files loaded
+                        </div>
+
+                        {uploadedFiles.length > 0 && (
+                            <div className="p-4 border-t border-white/10">
+                                {exportUrl ? (
+                                    <a
+                                        href={exportUrl}
+                                        download={`Dashboard_Report_${new Date().toISOString().split('T')[0]}.zip`}
+                                        className="w-full py-2 px-4 rounded-xl font-bold bg-green-500 hover:bg-green-600 animate-pulse text-white shadow-lg flex items-center justify-center gap-2 cursor-pointer no-underline"
+                                        onClick={() => setTimeout(() => {
+                                            URL.revokeObjectURL(exportUrl);
+                                            setExportUrl(null);
+                                        }, 1000)}
+                                    >
+                                        <i className="fas fa-download"></i> Download ZIP
+                                    </a>
+                                ) : (
+                                    <button
+                                        onClick={handleBatchExport}
+                                        disabled={isProcessing}
+                                        className={`w-full py-2 px-4 rounded-xl font-bold transition flex items-center justify-center gap-2 ${isProcessing ? 'bg-gray-700 text-gray-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white shadow-lg'}`}
+                                    >
+                                        {isProcessing ? (
+                                            <>
+                                                <i className="fas fa-spinner fa-spin"></i> Processing...
+                                            </>
+                                        ) : (
+                                            <>
+                                                <i className="fas fa-camera"></i> Export Report
+                                            </>
+                                        )}
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </aside>
+
+                    {/* Main Content */}
+                    <main className="flex-1 overflow-y-auto p-8 bg-gray-50">
+                        <div className="flex justify-between items-end mb-6">
+                            <div>
+                                <h2 className="text-3xl font-black text-gray-900">{tabs.find(t => t.id === activeTab)?.label}</h2>
+                                <p className="text-gray-500 mt-1">
+                                    {currentFile ? `Viewing: ${currentFile.dateInfo.label} (${currentFile.name})` : 'Upload files to begin'}
+                                </p>
+                            </div>
+                            <div className="flex gap-3">
+                                <button onClick={() => setActiveTab('strategy')} className="bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-5 py-2.5 rounded-xl font-bold shadow-lg hover:shadow-xl transition flex items-center gap-2">
+                                    <i className="fas fa-magic"></i> Get Strategy
+                                </button>
+                                <button onClick={() => setActiveTab('upload')} className="bg-gradient-to-r from-blue-600 to-cyan-500 text-white px-5 py-2.5 rounded-xl font-bold shadow-lg hover:shadow-xl transition flex items-center gap-2">
+                                    <i className="fas fa-upload"></i> Upload Data
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Overview Tab */}
+                        {activeTab === 'overview' && currentFile && (
+                            <div className="space-y-6">
+                                {/* Stats Cards */}
+                                <div className="grid grid-cols-4 gap-6">
+                                    <StatCard
+                                        title="EG M2 Rate"
+                                        value={`${currentFile.egStats.m2Rate.toFixed(1)}%`}
+                                        subtitle={`${currentFile.egStats.m2Covered}/${currentFile.egStats.m2Leads} covered`}
+                                        trend={null}
+                                        icon="fa-flag"
+                                        gradient="bg-gradient-to-br from-blue-500 to-blue-700"
+                                    />
+                                    <StatCard
+                                        title="JOSS M2 Rate"
+                                        value={`${currentFile.jossStats.m2Rate.toFixed(1)}%`}
+                                        subtitle={`${currentFile.jossStats.m2Covered}/${currentFile.jossStats.m2Leads} covered`}
+                                        trend={null}
+                                        icon="fa-globe"
+                                        gradient="bg-gradient-to-br from-orange-500 to-orange-700"
+                                    />
+                                    <StatCard
+                                        title="EG Teams"
+                                        value={currentFile.groups.filter(g => g.region === 'EG').length}
+                                        subtitle={`${currentFile.staff.filter(s => s.region === 'EG').length} agents`}
+                                        trend={null}
+                                        icon="fa-users"
+                                        gradient="bg-gradient-to-br from-purple-500 to-purple-700"
+                                    />
+                                    <StatCard
+                                        title="JOSS Teams"
+                                        value={currentFile.groups.filter(g => g.region === 'JOSS').length}
+                                        subtitle={`${currentFile.staff.filter(s => s.region === 'JOSS').length} agents`}
+                                        trend={null}
+                                        icon="fa-users"
+                                        gradient="bg-gradient-to-br from-orange-400 to-red-500"
+                                    />
+                                </div>
+
+                                {/* Pool Performance */}
+                                <div className="card p-6">
+                                    <h3 className="font-bold text-lg mb-4">Pool Performance Comparison</h3>
+                                    <div className="grid grid-cols-4 gap-4">
+                                        {['M2', 'Duration', 'Expiring', 'EXP'].map(pool => {
+                                            const poolKey = pool.toLowerCase() + 'Rate';
+                                            const egRate = currentFile.egStats[poolKey === 'exprate' ? 'expRate' : poolKey] || 0;
+                                            const jossRate = currentFile.jossStats[poolKey === 'exprate' ? 'expRate' : poolKey] || 0;
+                                            return (
+                                                <div key={pool} className="bg-gray-50 rounded-xl p-4">
+                                                    <h4 className="font-bold text-gray-700 mb-3">{pool}</h4>
+                                                    <div className="space-y-2">
+                                                        <div className="flex justify-between items-center">
+                                                            <span className="text-blue-600 font-medium">EG</span>
+                                                            <span className="font-bold">{egRate.toFixed(1)}%</span>
+                                                        </div>
+                                                        <div className="w-full h-2 bg-gray-200 rounded-full">
+                                                            <div className="h-full bg-blue-500 rounded-full" style={{ width: `${Math.min(egRate, 100)}%` }}></div>
+                                                        </div>
+                                                        <div className="flex justify-between items-center mt-2">
+                                                            <span className="text-orange-600 font-medium">JOSS</span>
+                                                            <span className="font-bold">{jossRate.toFixed(1)}%</span>
+                                                        </div>
+                                                        <div className="w-full h-2 bg-gray-200 rounded-full">
+                                                            <div className="h-full bg-orange-500 rounded-full" style={{ width: `${Math.min(jossRate, 100)}%` }}></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* Top Teams */}
+                                <div className="grid grid-cols-2 gap-6">
+                                    <div className="card p-6">
+                                        <h3 className="font-bold mb-4">🏆 Top Teams (by M2 Rate)</h3>
+                                        <div className="space-y-2">
+                                            {currentFile.groups.filter(g => g.m2Rate > 0).sort((a, b) => b.m2Rate - a.m2Rate).slice(0, 8).map((t, i) => (
+                                                <div key={i} className="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+                                                    <div className="flex items-center gap-3">
+                                                        <span className="w-8 h-8 rounded-full bg-yellow-400 text-white flex items-center justify-center text-sm font-bold">{i + 1}</span>
+                                                        <span className="font-bold text-gray-800 leading-relaxed">{t.groupName}</span>
+                                                        <span className={`badge ${t.region === 'EG' ? 'badge-eg' : 'badge-joss'}`}>{t.region}</span>
+                                                    </div>
+                                                    <span className="font-bold text-lg">{t.m2Rate.toFixed(1)}%</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="card p-6">
+                                        <h3 className="font-bold mb-4">👔 Top Agents (by M2 Rate)</h3>
+                                        <div className="space-y-2">
+                                            {currentFile.staff.filter(s => s.m2Leads > 10).sort((a, b) => b.m2Rate - a.m2Rate).slice(0, 8).map((s, i) => (
+                                                <div key={i} className="flex justify-between items-center p-3 bg-gray-50 rounded-lg">
+                                                    <div className="flex items-center gap-3">
+                                                        <span className="w-8 h-8 rounded-full bg-blue-500 text-white flex items-center justify-center text-sm font-bold">{i + 1}</span>
+                                                        <span className="font-bold text-gray-800 leading-relaxed">{s.staffName}</span>
+                                                        <span className={`badge ${s.region === 'EG' ? 'badge-eg' : 'badge-joss'}`}>{s.region}</span>
+                                                    </div>
+                                                    <span className="font-bold text-blue-600 text-lg">{s.m2Rate.toFixed(1)}%</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'overview' && !currentFile && (
+                            <div className="card p-12 text-center">
+                                <i className="fas fa-upload text-6xl text-gray-300 mb-4"></i>
+                                <h3 className="text-xl font-bold text-gray-700">No Data Yet</h3>
+                                <p className="text-gray-500 mt-2">Upload your Excel files to see performance analytics</p>
+                                <button onClick={() => setActiveTab('upload')} className="mt-4 bg-blue-600 text-white px-6 py-2 rounded-lg font-bold">Go to Upload</button>
+                            </div>
+                        )}
+
+                        {/* Teams Tab */}
+                        {activeTab === 'teams' && currentFile && (
+                            <div className="card p-6">
+                                <div className="flex justify-between items-center mb-4">
+                                    <h3 className="font-bold text-lg">Team Performance - {currentFile.dateInfo.label}</h3>
+                                    <div className="flex gap-2">
+                                        {['all', 'EG', 'JOSS'].map(r => (
+                                            <button key={r} onClick={() => setRegionFilter(r)} className={`tab-btn ${regionFilter === r ? 'active' : ''}`}>{r === 'all' ? 'All' : r}</button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div className="overflow-auto max-h-[600px]">
+                                    <table className="w-full text-sm">
+                                        <thead className="sticky top-0 bg-white">
+                                            <tr className="text-left text-xs uppercase text-gray-500 border-b">
+                                                <th className="pb-3 pl-4">#</th>
+                                                <th className="pb-3">Team</th>
+                                                <th className="pb-3">Region</th>
+                                                <th className="pb-3 text-right">M2</th>
+                                                <th className="pb-3 text-right">Duration</th>
+                                                <th className="pb-3 text-right">Expiring</th>
+                                                <th className="pb-3 text-right pr-4">EXP</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {getFilteredData(currentFile.groups).filter(g => g.m2Rate > 0 || g.durationRate > 0).sort((a, b) => b.m2Rate - a.m2Rate).map((t, i) => (
+                                                <tr key={i} className="border-b hover:bg-gray-50">
+                                                    <td className="py-2 pl-4 text-gray-400">#{i + 1}</td>
+                                                    <td className="py-2 font-medium">{t.groupName}</td>
+                                                    <td className="py-2"><span className={`badge ${t.region === 'EG' ? 'badge-eg' : 'badge-joss'}`}>{t.region}</span></td>
+                                                    <td className={`py-2 text-right font-bold ${t.m2Rate >= 55 ? 'text-green-600' : t.m2Rate >= 45 ? 'text-yellow-600' : 'text-red-600'}`}>{t.m2Rate.toFixed(1)}%</td>
+                                                    <td className="py-2 text-right">{t.durationRate.toFixed(1)}%</td>
+                                                    <td className="py-2 text-right">{t.expiringRate.toFixed(1)}%</td>
+                                                    <td className="py-2 text-right pr-4">{t.expRate.toFixed(1)}%</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Agents Tab */}
+                        {activeTab === 'agents' && currentFile && (
+                            <div className="card p-6">
+                                <div className="flex justify-between items-center mb-4">
+                                    <h3 className="font-bold text-lg">Agent Performance - {currentFile.dateInfo.label}</h3>
+                                    <div className="flex gap-2">
+                                        {['all', 'EG', 'JOSS'].map(r => (
+                                            <button key={r} onClick={() => setRegionFilter(r)} className={`tab-btn ${regionFilter === r ? 'active' : ''}`}>{r === 'all' ? 'All' : r}</button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div className="overflow-auto max-h-[600px]">
+                                    <table className="w-full text-sm">
+                                        <thead className="sticky top-0 bg-white">
+                                            <tr className="text-left text-xs uppercase text-gray-500 border-b">
+                                                <th className="pb-3 pl-4">#</th>
+                                                <th className="pb-3">Agent</th>
+                                                <th className="pb-3">Region</th>
+                                                <th className="pb-3 text-right">M2 Rate</th>
+                                                <th className="pb-3 text-right">M2 Leads</th>
+                                                <th className="pb-3 text-right">Duration</th>
+                                                <th className="pb-3 text-right pr-4">Expiring</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {getFilteredData(currentFile.staff).filter(s => s.m2Rate > 0 || s.m2Leads > 0).sort((a, b) => b.m2Rate - a.m2Rate).map((a, i) => (
+                                                <tr key={i} className="border-b hover:bg-gray-50">
+                                                    <td className="py-2 pl-4 text-gray-400">#{i + 1}</td>
+                                                    <td className="py-2 font-medium">{a.staffName}</td>
+                                                    <td className="py-2"><span className={`badge ${a.region === 'EG' ? 'badge-eg' : 'badge-joss'}`}>{a.region}</span></td>
+                                                    <td className={`py-2 text-right font-bold ${a.m2Rate >= 80 ? 'text-green-600' : a.m2Rate >= 60 ? 'text-yellow-600' : 'text-red-600'}`}>{a.m2Rate.toFixed(1)}%</td>
+                                                    <td className="py-2 text-right">{a.m2Leads}</td>
+                                                    <td className="py-2 text-right">{a.durationRate.toFixed(1)}%</td>
+                                                    <td className="py-2 text-right pr-4">{a.expiringRate.toFixed(1)}%</td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Compare Days Tab */}
+                        {activeTab === 'compare' && uploadedFiles.length > 0 && (
+                            <div className="space-y-6">
+                                <div className="card p-6">
+                                    <div className="flex justify-between items-center mb-4">
+                                        <h3 className="font-bold text-lg">Performance Trend Comparison</h3>
+                                        <div className="flex gap-2">
+                                            {['M2', 'Duration', 'Expiring', 'EXP'].map(p => (
+                                                <button key={p} onClick={() => setSelectedPool(p)} className={`tab-btn ${selectedPool === p ? 'active' : ''}`}>{p}</button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="h-80">
+                                        {trendData && <ChartComponent type="line" data={trendData} options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true, max: 100 } } }} chartKey={`trend-${selectedPool}`} />}
+                                    </div>
+                                </div>
+
+                                {/* Day by Day Breakdown */}
+                                <div className="card p-6">
+                                    <h3 className="font-bold text-lg mb-4">Day-by-Day Breakdown ({selectedPool})</h3>
+                                    <div className="grid grid-cols-1 gap-4">
+                                        {uploadedFiles.map((file, idx) => {
+                                            const poolRateKey = selectedPool.toLowerCase() + 'Rate';
+                                            const egRate = file.egStats[poolRateKey === 'exprate' ? 'expRate' : poolRateKey] || 0;
+                                            const jossRate = file.jossStats[poolRateKey === 'exprate' ? 'expRate' : poolRateKey] || 0;
+                                            const prevFile = uploadedFiles[idx - 1];
+                                            const egChange = prevFile ? egRate - (prevFile.egStats[poolRateKey === 'exprate' ? 'expRate' : poolRateKey] || 0) : 0;
+                                            const jossChange = prevFile ? jossRate - (prevFile.jossStats[poolRateKey === 'exprate' ? 'expRate' : poolRateKey] || 0) : 0;
+
+                                            return (
+                                                <div key={idx} className={`p-4 rounded-xl border-2 ${selectedFileIndex === idx ? 'border-blue-500 bg-blue-50' : 'border-gray-200'}`}>
+                                                    <div className="flex justify-between items-center">
+                                                        <div>
+                                                            <h4 className="font-bold">{file.dateInfo.label}</h4>
+                                                            <p className="text-xs text-gray-500">{file.name}</p>
+                                                        </div>
+                                                        <div className="flex gap-8">
+                                                            <div className="text-center">
+                                                                <p className="text-xs text-blue-600 font-medium">EG</p>
+                                                                <p className="text-xl font-black text-blue-700">{egRate.toFixed(1)}%</p>
+                                                                {idx > 0 && <p className={`text-xs font-bold ${egChange >= 0 ? 'text-green-600' : 'text-red-600'}`}>{egChange >= 0 ? '+' : ''}{egChange.toFixed(1)}%</p>}
+                                                            </div>
+                                                            <div className="text-center">
+                                                                <p className="text-xs text-orange-600 font-medium">JOSS</p>
+                                                                <p className="text-xl font-black text-orange-700">{jossRate.toFixed(1)}%</p>
+                                                                {idx > 0 && <p className={`text-xs font-bold ${jossChange >= 0 ? 'text-green-600' : 'text-red-600'}`}>{jossChange >= 0 ? '+' : ''}{jossChange.toFixed(1)}%</p>}
+                                                            </div>
+                                                        </div>
+                                                        <button onClick={() => { setSelectedFileIndex(idx); setActiveTab('overview'); }} className="text-blue-600 text-sm font-bold">View Details →</button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {activeTab === 'compare' && uploadedFiles.length === 0 && (
+                            <div className="card p-12 text-center">
+                                <i className="fas fa-chart-line text-6xl text-gray-300 mb-4"></i>
+                                <h3 className="text-xl font-bold text-gray-700">Upload Multiple Files</h3>
+                                <p className="text-gray-500 mt-2">Upload files from different days to compare performance trends</p>
+                            </div>
+                        )}
+
+                        {/* Strategy Tab */}
+                        {activeTab === 'strategy' && (
+                            <div className="space-y-6">
+                                <div className="bg-gradient-to-r from-purple-600 to-indigo-600 rounded-2xl p-8 text-white">
+                                    <h2 className="text-2xl font-black"><i className="fas fa-chess-knight mr-3"></i>Recommended Strategy</h2>
+                                    <p className="opacity-80 mt-2">{currentFile ? `Based on ${currentFile.dateInfo.label} data` : 'Upload data to get recommendations'}</p>
+                                </div>
+                                <div className="grid gap-6">
+                                    {getStrategies().map((s, i) => (
+                                        <div key={i} className={`card p-6 ${s.priority === 'high' ? 'priority-high' : s.priority === 'med' ? 'priority-med' : 'priority-low'}`}>
+                                            <div className="flex justify-between items-start mb-4">
+                                                <div>
+                                                    <span className={`text-xs font-bold uppercase ${s.priority === 'high' ? 'text-red-600' : s.priority === 'med' ? 'text-amber-600' : 'text-green-600'}`}>{s.priority} priority</span>
+                                                    <h3 className="text-xl font-bold text-gray-800 mt-1">{s.title}</h3>
+                                                    <p className="text-gray-600 mt-1">{s.desc}</p>
+                                                </div>
+                                            </div>
+                                            <div className="bg-gray-50 rounded-xl p-4">
+                                                <p className="text-xs font-bold uppercase text-gray-500 mb-2">Action Items</p>
+                                                <ul className="space-y-2">
+                                                    {s.actions.map((a, j) => (
+                                                        <li key={j} className="flex items-center gap-2 text-gray-700"><i className="fas fa-arrow-right text-blue-500 text-xs"></i>{a}</li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Upload Tab */}
+                        {activeTab === 'upload' && (
+                            <div className="space-y-6">
+                                <div className={`card upload-zone p-12 text-center ${dragOver ? 'dragover' : ''}`}
+                                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                                    onDragLeave={() => setDragOver(false)}
+                                    onDrop={(e) => { e.preventDefault(); setDragOver(false); handleFileUpload(e.dataTransfer.files); }}>
+                                    <div className="w-20 h-20 mx-auto bg-gradient-to-br from-blue-500 to-cyan-400 rounded-2xl flex items-center justify-center mb-6 text-white text-3xl">
+                                        {isProcessing ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-cloud-upload-alt"></i>}
+                                    </div>
+                                    <h3 className="text-2xl font-bold text-gray-800">{isProcessing ? 'Processing...' : 'Upload Your Data'}</h3>
+                                    <p className="text-gray-500 mt-2 mb-6">Upload sales_pool_analysis_report, Egypt_Data_Coverage_Rate, or Jordan_Data_Coverage_Rate files</p>
+                                    <label className="inline-block bg-gradient-to-r from-blue-600 to-cyan-500 text-white font-bold py-3 px-8 rounded-xl cursor-pointer hover:shadow-lg transition">
+                                        <i className="fas fa-folder-open mr-2"></i>Select Files
+                                        <input type="file" multiple accept=".csv,.xlsx,.xls" onChange={(e) => handleFileUpload(e.target.files)} className="hidden" />
+                                    </label>
+                                </div>
+
+                                {uploadedFiles.length > 0 && (
+                                    <div className="card p-6">
+                                        <div className="flex justify-between items-center mb-4">
+                                            <h3 className="font-bold">Review & Organize Data ({uploadedFiles.length})</h3>
+                                            <button onClick={() => setUploadedFiles([])} className="text-red-600 text-sm font-bold">Clear All</button>
+                                        </div>
+                                        <div className="space-y-3">
+                                            {uploadedFiles.map((file, index) => (
+                                                <div
+                                                    key={index}
+                                                    className={`flex items-center justify-between p-3 border rounded-lg bg-white shadow-sm ${draggedItemIndex === index ? 'opacity-50' : ''}`}
+                                                    draggable
+                                                    onDragStart={() => setDraggedItemIndex(index)}
+                                                    onDragOver={(e) => e.preventDefault()}
+                                                    onDrop={(e) => handleDrop(e, index)}
+                                                >
+                                                    <div className="flex items-center gap-3">
+                                                        <div className="cursor-move text-gray-400 hover:text-gray-600 px-2">
+                                                            <i className="fas fa-grip-vertical"></i>
+                                                        </div>
+                                                        <select
+                                                            className="bg-gray-50 border border-gray-200 text-gray-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-16 p-1 h-10 font-bold"
+                                                            value={file.logicalDay || ''}
+                                                            onChange={(e) => handleLogicalDayChange(index, e.target.value)}
+                                                            onClick={(e) => e.stopPropagation()}
+                                                        >
+                                                            <option value="">#</option>
+                                                            {[...Array(31)].map((_, i) => (
+                                                                <option key={i + 1} value={i + 1}>{i + 1}</option>
+                                                            ))}
+                                                        </select>
+                                                        <div>
+                                                            <input
+                                                                type="date"
+                                                                className="font-bold text-gray-800 border-b border-transparent hover:border-gray-300 focus:border-blue-500 outline-none bg-transparent block"
+                                                                value={file.dateInfo.month ? `2026-${String(file.dateInfo.month).padStart(2, '0')}-${String(file.dateInfo.day).padStart(2, '0')}` : ''}
+                                                                onChange={(e) => handleDateChange(index, e.target.value)}
+                                                            />
+                                                            <p className="text-xs text-gray-500 truncate max-w-xs">{file.name}</p>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-4">
+                                                        <div className="text-right text-xs">
+                                                            <div className="text-blue-600">EG: {file.egStats.m2Rate.toFixed(1)}%</div>
+                                                            <div className="text-orange-600">JOSS: {file.jossStats.m2Rate.toFixed(1)}%</div>
+                                                        </div>
+                                                        <button onClick={() => removeFile(index)} className="text-red-500 hover:text-red-700 p-2">
+                                                            <i className="fas fa-trash"></i>
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<Dashboard />);
+    </script>
+</body>
+
+</html>
